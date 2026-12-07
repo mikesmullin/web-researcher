@@ -39,6 +39,7 @@ then a **Citations** appendix listing every source (read vs. only found).
 - `agent.mjs` — [agl-ai](https://github.com/mikesmullin/agl) agent (`llama-server:default` on :1234) + `web_search` / `fetch_page` tools
 - `brave.mjs` — Brave Search API client (this project's sole search source): web + news endpoints, freshness,
   result normalization, error → "stop searching" signal, and a small query cache so repeated lookups don't burn quota
+- `responses.mjs` / `anthropic.mjs` — direct OpenAI Responses and Anthropic Messages transports for GPT-6.2 Astra/Sol and Claude
 - `server.mjs` — stateless Bun server; `POST /api/research` streams progress over SSE
 - `mcp.mjs` — MCP stdio server exposing the researcher as a `search` tool (query → cited Markdown report)
 - `public/store.mjs` — session persistence in the browser (Markdown + YAML frontmatter in `localStorage`)
@@ -72,7 +73,13 @@ report from thin air. Add more sources by extending `brave.mjs` / the `web_searc
 
 `mcp.mjs` is a zero-dependency MCP stdio server exposing one tool:
 
-- `search({ query })` — runs the agent and returns the final cited report as a single
+Set `LLM_MODEL` for the default and `RESEARCH_MODELS` to a comma-separated list of additional allowed AGL `provider:model` IDs. For example, keep `LLM_MODEL=ollama:qwen4:35b-a3b`, set `RESEARCH_MODELS=openai:gpt-4.1-mini`, and supply `OPENAI_API_KEY` via the process environment or private `.env`. Restart the MCP process after changing configuration. A hosted model receives the question and retrieved source text. This does not change Brain’s synthesis or embedding configuration.
+
+GPT-6.2 Astra and Sol use the [OpenAI Responses API](https://developers.openai.com/api/docs/guides/reasoning) with medium reasoning, `OPENAI_API_KEY`, and optional `OPENAI_BASE_URL`. They set `store: false` and replay tool results and opaque encrypted reasoning inline within each research run rather than referencing stored responses. This does not opt out of OpenAI's separate [abuse-monitoring retention or prompt caching](https://developers.openai.com/api/docs/guides/your-data). Luna and other models keep their existing routes.
+
+For Claude, add `anthropic:claude-sonnet-5-5` (or another Claude API model ID) to `RESEARCH_MODELS` and set `ANTHROPIC_API_KEY` in the private `.env` or service environment. Restart the UI and start a fresh MCP session. Research calls the [Anthropic Messages API](https://docs.anthropic.com/en/api/messages) directly (`anthropic.mjs`, no extra dependency or AGL patch) with streaming, parallel tool use, and no sampling overrides. `ANTHROPIC_BASE_URL` is optional; set it only to a trusted endpoint since it receives your Anthropic key. Claude API usage is billed separately from a Claude subscription.
+
+- `search({ query, model? })` — runs the agent and returns the final cited report as a single
   Markdown text block. `prompt` is accepted as an alias for `query`.
 
 ```json
@@ -84,6 +91,7 @@ JSON-RPC. Same research env vars apply (`BRAVE_API_KEY`, `LLM_MODEL`, `MAX_TOOL_
 
 ## LAN access
 
-The server binds to loopback only. To reach it from your LAN, route a subpath to it from a reverse proxy
+The server defaults to loopback only. Set `WEB_RESEARCHER_ALLOW_LAN=1` plus a proxy token to opt in; set it to `0` and restart to turn remote access off. To reach it from your LAN, route a subpath to it from a reverse proxy
 (all asset/API URLs are relative, so it works under any prefix, e.g. `https://host:1234/search/` via
 aigw).
+Non-loopback access is supported only through an authenticated reverse proxy; see [docs/access.md](docs/access.md).

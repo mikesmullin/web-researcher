@@ -119,7 +119,8 @@ function cacheSet(k, results) {
  * category: 'general' (default) | 'news' | any other label (falls back to the web index).
  * freshness: 'day' | 'week' | 'month' | 'year' | undefined.
  */
-export async function braveSearch({ query, category = 'general', freshness, count = COUNT, offset = 0 } = {}) {
+export async function braveSearch({ query, category = 'general', freshness, count = COUNT, offset = 0, signal } = {}) {
+  signal?.throwIfAborted();
   const q = String(query || '').trim();
   if (!q) throw new BraveSearchError('missing query');
   const key = requireKey();
@@ -145,8 +146,13 @@ export async function braveSearch({ query, category = 'general', freshness, coun
 
   let res, body;
   for (let attempt = 0; attempt < 2; attempt++) {
-    res = await fetch(`${BASE}${path}?${params}`, { headers, signal: AbortSignal.timeout(20_000) });
-    if (res.status === 429 && attempt === 0) { await Bun.sleep(1200); continue; } // one backoff, then surface it
+    const timeout = AbortSignal.timeout(20_000);
+    res = await fetch(`${BASE}${path}?${params}`, { headers, signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
+    if (res.status === 429 && attempt === 0) {
+      await Bun.sleep(1200);
+      signal?.throwIfAborted();
+      continue;
+    } // one backoff, then surface it
     if (res.ok) { body = await res.json(); break; }
     throw describeFailure(res.status, await res.text().catch(() => ''));
   }

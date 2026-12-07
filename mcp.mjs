@@ -12,7 +12,7 @@
 //   { "mcpServers": { "deep-search": { "command": "bun", "args": ["/path/to/web-researcher/mcp.mjs"] } } }
 //
 // Env (same as agent.mjs/server.mjs): BRAVE_API_KEY, LLM_MODEL, MAX_TOOL_CALLS, MAX_TURNS.
-import { research } from './agent.mjs';
+import { DEFAULT_MODEL, models, research } from './agent.mjs';
 import { searchSource } from './brave.mjs';
 
 const NAME = 'web-researcher';
@@ -33,6 +33,7 @@ const TOOL = {
           'Research question in plain English, phrased as a natural-language question (e.g. "What are the rate limits of the Brave Search API in 2026?"). '
           + 'This tool is agentic: it decomposes the request, runs several refined searches itself, and reads sources — so a well-formed question works best, while bare keyword strings, quoted phrases, or search operators (site:, filetype:, "-", OR) constrain it and hurt results.',
       },
+      model: { type: 'string', enum: models, default: DEFAULT_MODEL, description: 'Inference provider:model. Omit for the configured default.' },
       prompt: { type: 'string', description: 'Alias for `query`.' },
     },
     required: ['query'],
@@ -51,10 +52,12 @@ async function handleCall(params) {
   const args = params?.arguments ?? {};
   const query = String(args.query ?? args.prompt ?? args.q ?? args.question ?? '').trim();
   if (!query) throw Object.assign(new Error('missing required argument: query (or prompt)'), { code: -32602 });
-  log(`search: ${query.slice(0, 120)}`);
+  const model = args.model === undefined ? DEFAULT_MODEL : args.model;
+  if (!models.includes(model)) throw Object.assign(new Error(`Allowed models: ${models.join(', ')}`), { code: -32602 });
+  log(`search (${model}): ${query.slice(0, 120)}`);
   const report = await research(query, (kind, d) => {
     if (kind === 'tool') log(`→ ${d.name}`, JSON.stringify(d.args)?.slice(0, 200));
-  });
+  }, { model });
   const text = String(report || '').trim() || '_No report produced._';
   log(`done: ${(text.length / 1024).toFixed(1)} KiB`);
   return { content: [{ type: 'text', text }] };

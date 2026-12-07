@@ -8,6 +8,10 @@
 #   systemctl --user daemon-reload
 #   systemctl --user enable --now web-researcher
 #
+# Access: binds 127.0.0.1 and only serves loopback, same-origin requests. HOST in .env overrides
+# Environment= below, but a non-loopback HOST is ignored unless WEB_RESEARCHER_ALLOW_LAN=1 and WEB_RESEARCHER_PROXY_TOKEN are also
+# set; LAN users must go through an authenticating reverse proxy that sends that token. See docs/access.md.
+#
 # Logs:
 #   journalctl --user -u web-researcher -f
 
@@ -23,6 +27,7 @@ ExecStart=%h/.bun/bin/bun server.mjs
 Restart=on-failure
 RestartSec=3
 Environment=PATH=%h/.bun/bin:%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+Environment=HOST=127.0.0.1
 EnvironmentFile=-@REPO@/.env
 
 [Install]
