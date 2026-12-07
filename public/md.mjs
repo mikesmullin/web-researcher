@@ -1,5 +1,10 @@
 // Small, safe Markdown renderer (headings, tables, lists, code, quotes, inline) + citation linking.
-const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+
+// Normalized href for http(s) URLs only; '' for anything else (javascript:, data:, relative, malformed).
+export function safeUrl(url) {
+  try { const u = new URL(url); return /^https?:$/.test(u.protocol) ? u.href : ''; } catch { return ''; }
+}
 
 export function sourcesFrom(md) {
   const map = {};
@@ -13,17 +18,29 @@ export function hostOf(url) {
   try { return new URL(url).hostname.replace(/^www\./, ''); } catch { return url; }
 }
 
+// Links, citations and code become opaque placeholders first so later passes never touch generated tags.
 function inline(s, cites) {
-  const codes = [];
-  s = s.replace(/`([^`]+)`/g, (_, c) => `\u0000${codes.push(c) - 1}\u0000`);
-  s = esc(s)
-    .replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>')
-    .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
-    .replace(/(^|[^*\w])\*([^*\n]+)\*(?!\*)/g, '$1<em>$2</em>')
-    .replace(/(^|[\s(])(https?:\/\/[^\s<)\u0001]+[^\s<).,;\u0001])/g, '$1<a href="$2" target="_blank" rel="noopener">$2</a>')
-    .replace(/\[(\d+)\](?!\()/g, (m, n) => cites[n]
-      ? `<a class="cite" href="${cites[n]}" target="_blank" rel="noopener" title="${hostOf(cites[n])}">${n}</a>` : m);
-  return s.replace(/\u0000(\d+)\u0000/g, (_, i) => `<code>${esc(codes[i])}</code>`);
+  const toks = [];
+  s = s.replace(/\u0000/g, ''); // reserved for placeholders
+  const put = (html) => `\u0000${toks.push(html) - 1}\u0000`;
+  const link = (url, label, attrs = '') => put(`<a${attrs} href="${esc(url)}" target="_blank" rel="noopener">${label}</a>`);
+  s = s.replace(/`([^`]+)`/g, (_, c) => put(`<code>${esc(c)}</code>`))
+    .replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (m, label, url) => (url = safeUrl(url)) ? link(url, emph(esc(label))) : m)
+    .replace(/(^|[\s(])(https?:\/\/[^\s<)\u0000\u0001]+[^\s<).,;\u0000\u0001])/g, (m, pre, url) => {
+      const href = safeUrl(url);
+      return href ? pre + link(href, esc(url)) : m;
+    })
+    .replace(/\[(\d+)\](?!\()/g, (m, n) => {
+      const href = safeUrl(cites[n]);
+      return href ? link(href, n, ` class="cite" title="${esc(hostOf(href))}"`) : m;
+    });
+  const restore = (h) => h.replace(/\u0000(\d+)\u0000/g, (_, i) => restore(toks[i]));
+  return restore(emph(esc(s)));
+}
+
+function emph(s) {
+  return s.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+    .replace(/(^|[^*\w])\*([^*\n]+)\*(?!\*)/g, '$1<em>$2</em>');
 }
 
 export function renderMarkdown(md) {

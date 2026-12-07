@@ -38,6 +38,7 @@ export function toMarkdown(s) {
     turns: s.turns.length, steps: s.turns.reduce((n, t) => n + t.steps.length, 0),
     sources: s.sources.length, sources_read: s.sources.filter((x) => x.read).length,
     questions: s.turns.map((t) => one(t.q)),
+    turn_models: s.turns.map((t) => t.model || ''),
   };
   const body = s.turns.map((t, i) => {
     const trail = t.steps.map((st) => (st.name === 'web_search'
@@ -74,7 +75,8 @@ export function fromMarkdown(md) {
     });
     const after = block.slice(block.indexOf('</details>') + 10).trim();
     const err = after.match(/^> ⚠️ (.*)$/);
-    turns.push({ q, at, elapsed: Number(elapsed), steps, report: err ? '' : after, error: err?.[1] });
+    const model = meta.turn_models?.[turns.length] ?? (meta.turns === 1 ? meta.model : '');
+    turns.push({ q, at, model, elapsed: Number(elapsed), steps, report: err ? '' : after, error: err?.[1] });
   }
   const sources = [...md.slice(md.indexOf('<!-- citations -->')).matchAll(/^- \[(.*)\]\((\S+)\) — .* · (read|found)$/gm)]
     .map((x) => ({ title: x[1], url: x[2], read: x[3] === 'read' }));
@@ -107,7 +109,7 @@ export function listSessions() {
       try {
         const head = localStorage.getItem(k).match(/^---\n([\s\S]*?)\n---\n/)?.[1];
         const m = yamlLoad(head);
-        out.push({ id: m.id, title: m.title, created: m.created, updated: m.updated, turns: m.turns, sources: m.sources });
+        out.push({ id: m.id, title: m.title, created: m.created, updated: m.updated, turns: m.turns, sources: m.sources, model: m.turn_models?.findLast(Boolean) || m.model });
       } catch { /* skip unreadable entry */ }
     }
   } catch { /* storage blocked */ }
